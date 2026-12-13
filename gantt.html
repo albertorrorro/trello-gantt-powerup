@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.css">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.min.js"></script>
+<style>
+  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:12px;color:#172b4d}
+  #bar{display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:14px}
+  #info{color:#5e6c84}
+  #msg{padding:40px;text-align:center;color:#5e6c84}
+  .gantt .handle-group{display:none}            /* solo lectura */
+  .gantt .bar-wrapper{cursor:pointer}
+  .gantt .bar-wrapper.l0 .bar{fill:#579dff}.gantt .bar-wrapper.l1 .bar{fill:#4bce97}
+  .gantt .bar-wrapper.l2 .bar{fill:#f5cd47}.gantt .bar-wrapper.l3 .bar{fill:#fea362}
+  .gantt .bar-wrapper.l4 .bar{fill:#f87168}.gantt .bar-wrapper.l5 .bar{fill:#9f8fef}
+  .gantt .bar-wrapper.l6 .bar{fill:#6cc3e0}.gantt .bar-wrapper.l7 .bar{fill:#94c748}
+  .pop{padding:8px 10px;font-size:12px;min-width:180px}
+</style>
+</head><body>
+<div id="bar">
+  <select id="mode">
+    <option value="Day">Día</option><option value="Week" selected>Semana</option><option value="Month">Mes</option>
+  </select>
+  <label><input type="checkbox" id="done"> Ocultar completadas</label>
+  <span id="info"></span>
+</div>
+<div id="msg" hidden></div>
+<svg id="gantt"></svg>
+<script>
+var t = TrelloPowerUp.iframe();
+var DAY = 864e5, tasks = [], skipped = 0;
+var $ = function (id) { return document.getElementById(id); };
+function iso(d) { return new Date(d).toISOString().slice(0, 10); }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+
+var LABEL_HEX = {
+  green: '#4bce97', green_light: '#baf3db', green_dark: '#1f845a',
+  yellow: '#f5cd47', yellow_light: '#f8e6a0', yellow_dark: '#946f00',
+  orange: '#fea362', orange_light: '#fedec8', orange_dark: '#c25100',
+  red: '#f87168', red_light: '#ffd5d2', red_dark: '#c9372c',
+  purple: '#9f8fef', purple_light: '#dfd8fd', purple_dark: '#6e5dc6',
+  blue: '#579dff', blue_light: '#cce0ff', blue_dark: '#0c66e4',
+  sky: '#6cc3e0', sky_light: '#c6edfb', sky_dark: '#227d9b',
+  lime: '#94c748', lime_light: '#d3f1a7', lime_dark: '#5b7f24',
+  pink: '#e774bb', pink_light: '#fdd0ec', pink_dark: '#ae4787',
+  black: '#8590a2', black_light: '#dcdfe4', black_dark: '#626f86'
+};
+(function () {
+  var css = '';
+  Object.keys(LABEL_HEX).forEach(function (k) {
+    css += '.gantt .bar-wrapper.lb-' + k + ' .bar{fill:' + LABEL_HEX[k] + '}' +
+           '.gantt .bar-wrapper.lb-' + k + ' .bar-progress{fill:' + LABEL_HEX[k] + ';filter:brightness(0.8)}';
+  });
+  var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+})();
+function labelClass(c) {
+  var l = (c.labels || []).find(function (x) { return x.color && LABEL_HEX[x.color]; });
+  return l ? 'lb-' + l.color : '';
+}
+
+function load() {
+  return Promise.all([
+    t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'pos', 'labels'),
+    t.lists('id', 'name')
+  ]).then(function (r) {
+    var cards = r[0], lists = r[1], order = {}, names = {};
+    lists.forEach(function (l, i) { order[l.id] = i; names[l.id] = l.name; });
+    var hide = $('done').checked;
+    skipped = 0;
+    tasks = cards.filter(function (c) {
+      if (!c.due && !c.start) { skipped++; return false; }
+      return !(hide && c.dueComplete);
+    }).sort(function (a, b) {
+      return (order[a.idList] - order[b.idList]) || ((a.pos || 0) - (b.pos || 0));
+    }).map(function (c) {
+      var end = c.due ? new Date(c.due) : new Date(new Date(c.start).getTime() + DAY);
+      var start = c.start ? new Date(c.start) : new Date(end.getTime() - DAY);
+      if (start > end) start = new Date(end.getTime() - DAY);
+      return {
+        id: c.id, name: c.name, start: iso(start), end: iso(end),
+        progress: c.dueComplete ? 100 : 0,
+        custom_class: labelClass(c) || ('l' + ((order[c.idList] || 0) % 8)),
+        list: names[c.idList] || ''
+      };
+    });
+    render();
+  });
+}
+
+function render() {
+  var svg = $('gantt');
+  svg.innerHTML = '';
+  $('info').textContent = tasks.length + ' tarjetas' + (skipped ? ' · ' + skipped + ' sin fechas (no se muestran)' : '');
+  if (!tasks.length) {
+    $('msg').hidden = false;
+    $('msg').textContent = 'No hay tarjetas con fecha de inicio o vencimiento.';
+    return;
+  }
+  $('msg').hidden = true;
+  new Gantt('#gantt', tasks, {
+    view_mode: $('mode').value,
+    language: 'es',
+    custom_popup_html: function (task) {
+      return '<div class="pop"><b>' + esc(task.name) + '</b><br>' + esc(task.list) +
+             '<br>' + task.start + ' → ' + task.end + '</div>';
+    },
+    on_click: function (task) { t.showCard(task.id); },
+    on_date_change: function () { setTimeout(render, 0); } // solo lectura: deshace arrastres
+  });
+}
+
+$('mode').onchange = render;
+$('done').onchange = load;
+t.render(load);
+</script>
+</body></html>
