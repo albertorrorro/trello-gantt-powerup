@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+</head><body>
+<script>
+var ICON = new URL('icon.svg', location.href).href;
+TrelloPowerUp.initialize({
+  'board-buttons': function (t) {
+    return [{
+      icon: { dark: ICON, light: ICON },
+      text: 'Gantt',
+      callback: function (t) {
+        return t.modal({ url: './gantt.html', fullscreen: true, title: 'Diagrama de Gantt' });
+      }
+    }];
+  }
+});
+</script>
+</body></html>
