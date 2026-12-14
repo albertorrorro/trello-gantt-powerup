@@ -3,14 +3,20 @@
 <script src="https://p.trellocdn.com/power-up.min.js"></script>
 </head><body>
 <script>
-var ICON = new URL('icon.svg', location.href).href;
+var BASE = location.href.replace(/[^/]*$/, '');
 TrelloPowerUp.initialize({
   'board-buttons': function (t) {
     return [{
-      icon: { dark: ICON, light: ICON },
+      icon: { dark: BASE + 'icon.svg', light: BASE + 'icon.svg' },
       text: 'Gantt',
       callback: function (t) {
-        return t.modal({ url: './gantt.html', fullscreen: true, title: 'Diagrama de Gantt' });
+        return t.modal({ url: './gantt.html?v=' + Date.now(), fullscreen: true, title: 'Diagrama de Gantt' });
+      }
+    }, {
+      icon: { dark: BASE + 'calendar.svg', light: BASE + 'calendar.svg' },
+      text: 'Calendario',
+      callback: function (t) {
+        return t.modal({ url: './calendar.html?v=' + Date.now(), fullscreen: true, title: 'Calendario' });
       }
     }];
   }
