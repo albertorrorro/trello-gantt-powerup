@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js"></script>
+<style>
+  html,body{height:100%}
+  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:10px;box-sizing:border-box;
+       color:#000;background:#e4e6ea;color-scheme:light;display:flex;flex-direction:column}
+  #bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:14px;font-weight:700;flex-wrap:wrap}
+  #bar button{font:inherit;padding:4px 12px;border:1px solid #b3b9c4;border-radius:4px;background:#f1f2f4;color:#000;cursor:pointer}
+  #bar button.on{background:#0c66e4;color:#fff;border-color:#0c66e4}
+  #nav{display:none;gap:4px}
+  #title{margin-left:8px}
+  #info{color:#44546f;margin-left:auto}
+  #cal{flex:1;min-height:0;background:#eef0f3;border-radius:6px}
+  .fc{--fc-border-color:#c7ccd4;--fc-today-bg-color:#f3e7b8;--fc-page-bg-color:#eef0f3}
+  .fc,.fc a,.fc .fc-event-title,.fc .fc-event-time{color:#000 !important;font-weight:700}
+  .fc-event{cursor:pointer}
+  .fc .fc-multimonth-title{font-size:1.1em}
+</style>
+</head><body>
+<div id="bar">
+  <button data-v="dia">Día</button>
+  <button data-v="semana">Semana</button>
+  <button data-v="mes">Mes</button>
+  <button data-v="anio">Año</button>
+  <span id="nav"><button id="prev">◀</button><button id="next">▶</button></span>
+  <button id="today">Hoy</button>
+  <span id="title"></span>
+  <span id="info"></span>
+</div>
+<div id="cal"></div>
+<script>
+var t = TrelloPowerUp.iframe();
+var DAY = 864e5;
+var LABEL_HEX = {
+  green:'#4bce97',green_light:'#baf3db',green_dark:'#1f845a',yellow:'#f5cd47',yellow_light:'#f8e6a0',yellow_dark:'#946f00',
+  orange:'#fea362',orange_light:'#fedec8',orange_dark:'#c25100',red:'#f87168',red_light:'#ffd5d2',red_dark:'#c9372c',
+  purple:'#9f8fef',purple_light:'#dfd8fd',purple_dark:'#6e5dc6',blue:'#579dff',blue_light:'#cce0ff',blue_dark:'#0c66e4',
+  sky:'#6cc3e0',sky_light:'#c6edfb',sky_dark:'#227d9b',lime:'#94c748',lime_light:'#d3f1a7',lime_dark:'#5b7f24',
+  pink:'#e774bb',pink_light:'#fdd0ec',pink_dark:'#ae4787',black:'#8590a2',black_light:'#dcdfe4',black_dark:'#626f86'
+};
+var LIST_HEX = ['#579dff','#4bce97','#f5cd47','#fea362','#f87168','#9f8fef','#6cc3e0','#94c748'];
+function ymd(d) { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function addDays(d, n) { return new Date(new Date(d).getTime() + n * DAY); }
+
+var current = 'semana';
+var cal = new FullCalendar.Calendar(document.getElementById('cal'), {
+  locale: 'es', firstDay: 1, height: '100%', headerToolbar: false,
+  nowIndicator: true, dayMaxEvents: false, eventDisplay: 'block',
+  views: {
+    dia:    { type: 'timeGridDay' },
+    semana: { type: 'dayGrid',    duration: { weeks: 105 } },          // semanas en scroll continuo
+    mes:    { type: 'multiMonth', duration: { months: 25 }, multiMonthMaxColumns: 1 },
+    anio:   { type: 'multiMonth', duration: { years: 3 },   multiMonthMaxColumns: 4, multiMonthMinWidth: 220 }
+  },
+  initialView: 'semana',
+  initialDate: addDays(new Date(), -364),
+  eventClick: function (info) { t.showCard(info.event.id); },
+  datesSet: function (a) {
+    document.getElementById('title').textContent = current === 'dia'
+      ? a.start.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  }
+});
+cal.render();
+
+function startFor(v) {
+  var n = new Date();
+  if (v === 'semana') return addDays(n, -364);
+  if (v === 'mes') return new Date(n.getFullYear(), n.getMonth() - 12, 1);
+  if (v === 'anio') return new Date(n.getFullYear() - 1, 0, 1);
+  return n;
+}
+function scrollToToday() {
+  setTimeout(function () {
+    var n = new Date(), el;
+    if (current === 'mes' || current === 'anio') {
+      el = document.querySelector('.fc-multimonth-month[data-date="' + ymd(new Date(n.getFullYear(), n.getMonth(), 1)) + '"]');
+    } else {
+      el = document.querySelector('.fc-day[data-date="' + ymd(n) + '"]');
+      if (el) el = el.closest('tr') || el;
+    }
+    if (el) el.scrollIntoView({ block: current === 'anio' ? 'start' : 'center' });
+  }, 50);
+}
+function setView(v) {
+  current = v;
+  document.querySelectorAll('#bar [data-v]').forEach(function (b) { b.classList.toggle('on', b.dataset.v === v); });
+  document.getElementById('nav').style.display = v === 'dia' ? 'inline-flex' : 'none';
+  cal.changeView(v, startFor(v));
+  scrollToToday();
+}
+document.querySelectorAll('#bar [data-v]').forEach(function (b) { b.onclick = function () { setView(b.dataset.v); }; });
+document.getElementById('prev').onclick = function () { cal.prev(); };
+document.getElementById('next').onclick = function () { cal.next(); };
+document.getElementById('today').onclick = function () { current === 'dia' ? cal.today() : setView(current); };
+
+// Vista Día: avance continuo con flechas del teclado o deslizamiento horizontal (rueda/trackpad)
+var wheelAcc = 0, wheelLock = false;
+document.addEventListener('keydown', function (e) {
+  if (current !== 'dia') return;
+  if (e.key === 'ArrowLeft') cal.prev();
+  if (e.key === 'ArrowRight') cal.next();
+});
+document.getElementById('cal').addEventListener('wheel', function (e) {
+  if (current !== 'dia' || Math.abs(e.deltaX) < Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  wheelAcc += e.deltaX;
+  if (!wheelLock && Math.abs(wheelAcc) > 80) {
+    wheelAcc > 0 ? cal.next() : cal.prev();
+    wheelAcc = 0; wheelLock = true; setTimeout(function () { wheelLock = false; }, 250);
+  }
+}, { passive: false });
+
+function load() {
+  return Promise.all([
+    t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'labels'),
+    t.lists('id', 'name')
+  ]).then(function (r) {
+    var order = {}, skipped = 0;
+    r[1].forEach(function (l, i) { order[l.id] = i; });
+    var events = [];
+    r[0].forEach(function (c) {
+      if (!c.due && !c.start) { skipped++; return; }
+      var s = new Date(c.start || c.due), e = new Date(c.due || c.start);
+      if (s > e) s = e;
+      var lab = (c.labels || []).find(function (x) { return x.color && LABEL_HEX[x.color]; });
+      var col = lab ? LABEL_HEX[lab.color] : LIST_HEX[(order[c.idList] || 0) % 8];
+      events.push({
+        id: c.id, title: (c.dueComplete ? '✓ ' : '') + c.name, allDay: true,
+        start: ymd(s), end: ymd(addDays(e, 1)),
+        backgroundColor: col, borderColor: col, textColor: '#000'
+      });
+    });
+    cal.removeAllEvents();
+    cal.addEventSource(events);
+    document.getElementById('info').textContent = events.length + ' tarjetas' + (skipped ? ' · ' + skipped + ' sin fechas' : '');
+  });
+}
+setView('semana');
+t.render(load);
+</script>
+</body></html>
