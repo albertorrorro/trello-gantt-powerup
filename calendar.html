@@ -76,7 +76,7 @@ function scrollToToday() {
   setTimeout(function () {
     var n = new Date(), el;
     if (current === 'mes' || current === 'anio') {
-      el = document.querySelector('.fc-multimonth-month[data-date="' + ymd(new Date(n.getFullYear(), n.getMonth(), 1)) + '"]');
+      el = document.querySelector('.fc-day-today'); if (el) el = el.closest('.fc-multimonth-month');
     } else {
       el = document.querySelector('.fc-day[data-date="' + ymd(n) + '"]');
       if (el) el = el.closest('tr') || el;
