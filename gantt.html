@@ -4,19 +4,27 @@
 <script src="https://p.trellocdn.com/power-up.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/frappe-gantt@0.6.1/dist/frappe-gantt.min.js"></script>
 <style>
-  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:12px;color:#172b4d;background:#e4e6ea;color-scheme:light}
-  #bar{display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:14px}
-  #info{color:#5e6c84}
-  #msg{padding:40px;text-align:center;color:#5e6c84}
-  .gantt .handle-group{display:none}            /* solo lectura */
+  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:12px;color:#dee4ea;background:#1d2125;color-scheme:dark}
+  #bar{display:flex;gap:12px;align-items:center;margin-bottom:10px;font-size:14px;font-weight:600}
+  #bar select{background:#22272b;color:#dee4ea;border:1px solid #454f59;border-radius:4px;padding:3px 6px;font:inherit}
+  #info{color:#9fadbc}
+  #msg{padding:40px;text-align:center;color:#9fadbc}
+  .gantt-container{background:#1d2125}
+  .gantt .grid-background{fill:none}
+  .gantt .grid-header{fill:#1d2125;stroke:#2c333a}
+  .gantt .grid-row{fill:#1d2125}.gantt .grid-row:nth-child(even){fill:#22272b}
+  .gantt .row-line{stroke:#2c333a}.gantt .tick{stroke:#2c333a}.gantt .tick.thick{stroke:#38414a}
+  .gantt .today-highlight{fill:#0c66e4;opacity:.18}
+  .gantt .lower-text,.gantt .upper-text{fill:#9fadbc !important;font-weight:600}
+  .gantt .handle-group{display:none}
   .gantt .bar-wrapper{cursor:pointer}
-  .gantt .bar-wrapper.l0 .bar{fill:#579dff}.gantt .bar-wrapper.l1 .bar{fill:#4bce97}
-  .gantt .bar-wrapper.l2 .bar{fill:#f5cd47}.gantt .bar-wrapper.l3 .bar{fill:#fea362}
-  .gantt .bar-wrapper.l4 .bar{fill:#f87168}.gantt .bar-wrapper.l5 .bar{fill:#9f8fef}
-  .gantt .bar-wrapper.l6 .bar{fill:#6cc3e0}.gantt .bar-wrapper.l7 .bar{fill:#94c748}
-  .gantt text,.gantt .bar-label,.gantt .bar-label.big,.gantt .lower-text,.gantt .upper-text{font-weight:700 !important;fill:#000 !important}
-  .gantt .grid-header{fill:#d8dbe0}.gantt .grid-row{fill:#e4e6ea}.gantt .grid-row:nth-child(even){fill:#dcdfe4}
-  .gantt .row-line{stroke:#cfd3da}.gantt .tick{stroke:#c7ccd4}.gantt .today-highlight{fill:#f3e7b8;opacity:.6}
+  .gantt .bar{stroke:rgba(255,255,255,.08);stroke-width:1}
+  .gantt .bar-progress{fill:rgba(0,0,0,.28) !important}
+  .gantt .bar-wrapper:hover .bar{filter:brightness(1.15)}
+  .gantt .bar-label{fill:#dee4ea !important;font-weight:700 !important;font-size:13px;text-anchor:start !important}
+  .gantt .bar-sub{fill:#9fadbc;font-size:11.5px;font-weight:500;dominant-baseline:central}
+  .gantt .popup-wrapper{background:#2c333a;color:#dee4ea}
+  .gantt .popup-wrapper .pointer{border-top-color:#2c333a}
   .pop{padding:8px 10px;font-size:12px;min-width:180px}
 </style>
 </head><body>
@@ -31,29 +39,29 @@
 <svg id="gantt"></svg>
 <script>
 var t = TrelloPowerUp.iframe();
-var DAY = 864e5, tasks = [], skipped = 0;
+var DAY = 864e5, tasks = [], skipped = 0, byId = {};
 var $ = function (id) { return document.getElementById(id); };
 function iso(d) { return new Date(d).toISOString().slice(0, 10); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 
+// Colores estilo Trello oscuro (fondo apagado + texto claro)
 var LABEL_HEX = {
-  green: '#4bce97', green_light: '#baf3db', green_dark: '#1f845a',
-  yellow: '#f5cd47', yellow_light: '#f8e6a0', yellow_dark: '#946f00',
-  orange: '#fea362', orange_light: '#fedec8', orange_dark: '#c25100',
-  red: '#f87168', red_light: '#ffd5d2', red_dark: '#c9372c',
-  purple: '#9f8fef', purple_light: '#dfd8fd', purple_dark: '#6e5dc6',
-  blue: '#579dff', blue_light: '#cce0ff', blue_dark: '#0c66e4',
-  sky: '#6cc3e0', sky_light: '#c6edfb', sky_dark: '#227d9b',
-  lime: '#94c748', lime_light: '#d3f1a7', lime_dark: '#5b7f24',
-  pink: '#e774bb', pink_light: '#fdd0ec', pink_dark: '#ae4787',
-  black: '#8590a2', black_light: '#dcdfe4', black_dark: '#626f86'
+  green:'#164b35', green_light:'#1c3b2d', green_dark:'#216e4e',
+  yellow:'#533f04', yellow_light:'#3d3008', yellow_dark:'#7f5f01',
+  orange:'#693200', orange_light:'#4a2a0e', orange_dark:'#a54800',
+  red:'#5d1f1a', red_light:'#45211e', red_dark:'#ae2e24',
+  purple:'#352c63', purple_light:'#2b2747', purple_dark:'#5e4db2',
+  blue:'#09326c', blue_light:'#122b4f', blue_dark:'#0055cc',
+  sky:'#164555', sky_light:'#183641', sky_dark:'#206a83',
+  lime:'#37471f', lime_light:'#2e3a1d', lime_dark:'#4c6b1f',
+  pink:'#50253f', pink_light:'#3f2235', pink_dark:'#943d73',
+  black:'#454f59', black_light:'#363d44', black_dark:'#596773'
 };
+var LIST_HEX = ['#164555','#5d1f1a','#164b35','#533f04','#352c63','#09326c','#693200','#50253f'];
 (function () {
   var css = '';
-  Object.keys(LABEL_HEX).forEach(function (k) {
-    css += '.gantt .bar-wrapper.lb-' + k + ' .bar{fill:' + LABEL_HEX[k] + '}' +
-           '.gantt .bar-wrapper.lb-' + k + ' .bar-progress{fill:' + LABEL_HEX[k] + ';filter:brightness(0.8)}';
-  });
+  Object.keys(LABEL_HEX).forEach(function (k) { css += '.gantt .bar-wrapper.lb-' + k + ' .bar{fill:' + LABEL_HEX[k] + '}'; });
+  LIST_HEX.forEach(function (c, i) { css += '.gantt .bar-wrapper.l' + i + ' .bar{fill:' + c + '}'; });
   var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
 function labelClass(c) {
@@ -69,7 +77,7 @@ function load() {
     var cards = r[0], lists = r[1], order = {}, names = {};
     lists.forEach(function (l, i) { order[l.id] = i; names[l.id] = l.name; });
     var hide = $('done').checked;
-    skipped = 0;
+    skipped = 0; byId = {};
     tasks = cards.filter(function (c) {
       if (!c.due && !c.start) { skipped++; return false; }
       return !(hide && c.dueComplete);
@@ -79,14 +87,31 @@ function load() {
       var end = c.due ? new Date(c.due) : new Date(new Date(c.start).getTime() + DAY);
       var start = c.start ? new Date(c.start) : new Date(end.getTime() - DAY);
       if (start > end) start = new Date(end.getTime() - DAY);
-      return {
-        id: c.id, name: c.name, start: iso(start), end: iso(end),
+      var task = {
+        id: c.id, name: (c.dueComplete ? '✓ ' : '') + c.name, start: iso(start), end: iso(end),
         progress: c.dueComplete ? 100 : 0,
         custom_class: labelClass(c) || ('l' + ((order[c.idList] || 0) % 8)),
         list: names[c.idList] || ''
       };
+      byId[c.id] = task;
+      return task;
     });
     render();
+  });
+}
+
+// Dos líneas dentro de cada barra: título en negrita + "↳ lista"
+function decorate() {
+  document.querySelectorAll('.gantt .bar-wrapper').forEach(function (w) {
+    var task = byId[w.getAttribute('data-id')], bar = w.querySelector('.bar'), lab = w.querySelector('.bar-label');
+    if (!task || !bar || !lab) return;
+    var x = +bar.getAttribute('x'), y = +bar.getAttribute('y'), h = +bar.getAttribute('height');
+    lab.classList.remove('big');
+    lab.setAttribute('x', x + 8); lab.setAttribute('y', y + h * 0.32);
+    var sub = w.querySelector('.bar-sub');
+    if (!sub) { sub = document.createElementNS('http://www.w3.org/2000/svg', 'text'); sub.setAttribute('class', 'bar-sub'); lab.parentNode.appendChild(sub); }
+    sub.textContent = '↳ ' + task.list;
+    sub.setAttribute('x', x + 8); sub.setAttribute('y', y + h * 0.72);
   });
 }
 
@@ -103,13 +128,16 @@ function render() {
   new Gantt('#gantt', tasks, {
     view_mode: $('mode').value,
     language: 'es',
+    bar_height: 38, padding: 12, bar_corner_radius: 4,
     custom_popup_html: function (task) {
       return '<div class="pop"><b>' + esc(task.name) + '</b><br>' + esc(task.list) +
              '<br>' + task.start + ' → ' + task.end + '</div>';
     },
     on_click: function (task) { t.showCard(task.id); },
-    on_date_change: function () { setTimeout(render, 0); } // solo lectura: deshace arrastres
+    on_date_change: function () { setTimeout(render, 0); },
+    on_view_change: function () { setTimeout(decorate, 0); }
   });
+  setTimeout(decorate, 0);
 }
 
 $('mode').onchange = render;
