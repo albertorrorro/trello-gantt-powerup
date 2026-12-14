@@ -6,16 +6,23 @@
 <style>
   html,body{height:100%}
   body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:10px;box-sizing:border-box;
-       color:#000;background:#e4e6ea;color-scheme:light;display:flex;flex-direction:column}
+       color:#dee4ea;background:#1d2125;color-scheme:dark;display:flex;flex-direction:column}
   #bar{display:flex;gap:8px;align-items:center;margin-bottom:8px;font-size:14px;font-weight:700;flex-wrap:wrap}
-  #bar button{font:inherit;padding:4px 12px;border:1px solid #b3b9c4;border-radius:4px;background:#f1f2f4;color:#000;cursor:pointer}
+  #bar button{font:inherit;padding:4px 12px;border:1px solid #454f59;border-radius:4px;background:#22272b;color:#dee4ea;cursor:pointer}
   #bar button.on{background:#0c66e4;color:#fff;border-color:#0c66e4}
   #nav{display:none;gap:4px}
   #title{margin-left:8px}
-  #info{color:#44546f;margin-left:auto}
-  #cal{flex:1;min-height:0;background:#eef0f3;border-radius:6px}
-  .fc{--fc-border-color:#c7ccd4;--fc-today-bg-color:#f3e7b8;--fc-page-bg-color:#eef0f3}
-  .fc,.fc a,.fc .fc-event-title,.fc .fc-event-time{color:#000 !important;font-weight:700}
+  #info{color:#9fadbc;margin-left:auto}
+  #cal{flex:1;min-height:0;background:#1d2125;border-radius:6px}
+  .fc{--fc-border-color:#2c333a;--fc-today-bg-color:rgba(12,102,228,.18);--fc-page-bg-color:#1d2125;--fc-neutral-bg-color:#22272b;--fc-list-event-hover-bg-color:#2c333a}
+  .fc,.fc a{color:#dee4ea !important;font-weight:600}
+  .fc .fc-day-other a{color:#738496 !important}
+  .fc .fc-col-header-cell a,.fc .fc-timegrid-slot-label{color:#9fadbc !important}
+  .ev{padding:2px 4px;overflow:hidden;line-height:1.25}
+  .ev .t{font-weight:700;color:#dee4ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ev .s{font-size:.85em;color:#9fadbc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fc-multimonth .ev .s{display:none}
+  .fc-event:hover{filter:brightness(1.15)}
   .fc-event{cursor:pointer}
   .fc .fc-multimonth-title{font-size:1.1em}
 </style>
@@ -35,13 +42,14 @@
 var t = TrelloPowerUp.iframe();
 var DAY = 864e5;
 var LABEL_HEX = {
-  green:'#4bce97',green_light:'#baf3db',green_dark:'#1f845a',yellow:'#f5cd47',yellow_light:'#f8e6a0',yellow_dark:'#946f00',
-  orange:'#fea362',orange_light:'#fedec8',orange_dark:'#c25100',red:'#f87168',red_light:'#ffd5d2',red_dark:'#c9372c',
-  purple:'#9f8fef',purple_light:'#dfd8fd',purple_dark:'#6e5dc6',blue:'#579dff',blue_light:'#cce0ff',blue_dark:'#0c66e4',
-  sky:'#6cc3e0',sky_light:'#c6edfb',sky_dark:'#227d9b',lime:'#94c748',lime_light:'#d3f1a7',lime_dark:'#5b7f24',
-  pink:'#e774bb',pink_light:'#fdd0ec',pink_dark:'#ae4787',black:'#8590a2',black_light:'#dcdfe4',black_dark:'#626f86'
+  green:'#164b35',green_light:'#1c3b2d',green_dark:'#216e4e',yellow:'#533f04',yellow_light:'#3d3008',yellow_dark:'#7f5f01',
+  orange:'#693200',orange_light:'#4a2a0e',orange_dark:'#a54800',red:'#5d1f1a',red_light:'#45211e',red_dark:'#ae2e24',
+  purple:'#352c63',purple_light:'#2b2747',purple_dark:'#5e4db2',blue:'#09326c',blue_light:'#122b4f',blue_dark:'#0055cc',
+  sky:'#164555',sky_light:'#183641',sky_dark:'#206a83',lime:'#37471f',lime_light:'#2e3a1d',lime_dark:'#4c6b1f',
+  pink:'#50253f',pink_light:'#3f2235',pink_dark:'#943d73',black:'#454f59',black_light:'#363d44',black_dark:'#596773'
 };
-var LIST_HEX = ['#579dff','#4bce97','#f5cd47','#fea362','#f87168','#9f8fef','#6cc3e0','#94c748'];
+var LIST_HEX = ['#164555','#5d1f1a','#164b35','#533f04','#352c63','#09326c','#693200','#50253f'];
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function ymd(d) { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function addDays(d, n) { return new Date(new Date(d).getTime() + n * DAY); }
 
@@ -58,6 +66,9 @@ var cal = new FullCalendar.Calendar(document.getElementById('cal'), {
   initialView: 'semana',
   initialDate: addDays(new Date(), -364),
   eventClick: function (info) { t.showCard(info.event.id); },
+  eventContent: function (arg) {
+    return { html: '<div class="ev"><div class="t">' + esc(arg.event.title) + '</div><div class="s">↳ ' + esc(arg.event.extendedProps.list || '') + '</div></div>' };
+  },
   datesSet: function (a) {
     document.getElementById('title').textContent = current === 'dia'
       ? a.start.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
@@ -118,8 +129,8 @@ function load() {
     t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'labels'),
     t.lists('id', 'name')
   ]).then(function (r) {
-    var order = {}, skipped = 0;
-    r[1].forEach(function (l, i) { order[l.id] = i; });
+    var order = {}, names = {}, skipped = 0;
+    r[1].forEach(function (l, i) { order[l.id] = i; names[l.id] = l.name; });
     var events = [];
     r[0].forEach(function (c) {
       if (!c.due && !c.start) { skipped++; return; }
@@ -130,7 +141,8 @@ function load() {
       events.push({
         id: c.id, title: (c.dueComplete ? '✓ ' : '') + c.name, allDay: true,
         start: ymd(s), end: ymd(addDays(e, 1)),
-        backgroundColor: col, borderColor: col, textColor: '#000'
+        backgroundColor: col, borderColor: col, textColor: '#dee4ea',
+        extendedProps: { list: names[c.idList] || '' }
       });
     });
     cal.removeAllEvents();
