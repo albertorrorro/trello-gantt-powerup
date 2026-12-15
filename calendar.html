@@ -3,6 +3,8 @@
 <script src="https://p.trellocdn.com/power-up.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.30.0/lib/msal-browser.min.js"></script>
+<script src="outlook.js"></script>
 <style>
   html,body{height:100%}
   body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:10px;box-sizing:border-box;
@@ -24,6 +26,8 @@
   .fc-multimonth .ev .s{display:none}
   .fc-event:hover{filter:brightness(1.15)}
   .fc-event{cursor:pointer}
+  .fc-event.ol-ev{border-left:3px solid #579dff !important}
+  #bar button#ol.on{background:#0c66e4}
   .fc .fc-multimonth-title{font-size:1.1em}
 </style>
 </head><body>
@@ -34,6 +38,7 @@
   <button data-v="anio">Año</button>
   <span id="nav"><button id="prev">◀</button><button id="next">▶</button></span>
   <button id="today">Hoy</button>
+  <button id="ol" title="Mostrar las citas de tu calendario de Outlook">Outlook</button>
   <span id="title"></span>
   <span id="info"></span>
 </div>
@@ -53,7 +58,7 @@ function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#
 function ymd(d) { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function addDays(d, n) { return new Date(new Date(d).getTime() + n * DAY); }
 
-var current = 'semana';
+var current = 'semana', cardSource = null;
 var cal = new FullCalendar.Calendar(document.getElementById('cal'), {
   locale: 'es', firstDay: 1, height: '100%', headerToolbar: false,
   nowIndicator: true, dayMaxEvents: false, eventDisplay: 'block',
@@ -65,7 +70,10 @@ var cal = new FullCalendar.Calendar(document.getElementById('cal'), {
   },
   initialView: 'semana',
   initialDate: addDays(new Date(), -364),
-  eventClick: function (info) { t.showCard(info.event.id); },
+  eventClick: function (info) {
+    var wl = info.event.extendedProps.webLink;
+    if (wl) window.open(wl, '_blank'); else t.showCard(info.event.id);
+  },
   eventContent: function (arg) {
     return { html: '<div class="ev"><div class="t">' + esc(arg.event.title) + '</div><div class="s">↳ ' + esc(arg.event.extendedProps.list || '') + '</div></div>' };
   },
@@ -145,12 +153,45 @@ function load() {
         extendedProps: { list: names[c.idList] || '' }
       });
     });
-    cal.removeAllEvents();
-    cal.addEventSource(events);
+    if (cardSource) cardSource.remove();
+    cardSource = cal.addEventSource(events);
     document.getElementById('info').textContent = events.length + ' tarjetas' + (skipped ? ' · ' + skipped + ' sin fechas' : '');
   });
 }
+// ---- Capa Outlook ----
+var olOn = false, olSource = null;
+function olRange() { var n = new Date(); return [addDays(n, -400), addDays(n, 400)]; }
+function setOl(on, interactive) {
+  var b = document.getElementById('ol');
+  if (!on) {
+    olOn = false; b.classList.remove('on'); b.textContent = 'Outlook';
+    if (olSource) { olSource.remove(); olSource = null; }
+    try { localStorage.setItem('showOutlook', '0'); } catch (e) {}
+    return;
+  }
+  b.textContent = 'Outlook…';
+  var r = olRange();
+  Outlook.events(r[0], r[1], interactive).then(function (evs) {
+    if (olSource) olSource.remove();
+    olSource = cal.addEventSource(evs.map(function (e) {
+      return {
+        id: e.id, title: e.title, start: e.allDay ? ymd(e.start) : e.start, end: e.allDay ? ymd(e.end) : e.end,
+        allDay: e.allDay, backgroundColor: '#22272b', borderColor: '#22272b', textColor: '#dee4ea', classNames: ['ol-ev'],
+        extendedProps: { list: 'Outlook' + (e.location ? ' · ' + e.location : ''), webLink: e.webLink }
+      };
+    }));
+    olOn = true; b.classList.add('on'); b.textContent = 'Outlook (' + evs.length + ')';
+    try { localStorage.setItem('showOutlook', '1'); } catch (e) {}
+  }).catch(function (err) {
+    b.textContent = 'Outlook'; b.classList.remove('on');
+    if (interactive) alertMsg('No se pudo conectar con Outlook: ' + (err.message || err));
+  });
+}
+function alertMsg(m) { document.getElementById('info').textContent = m; }
+document.getElementById('ol').onclick = function () { setOl(!olOn, true); };
+
 setView('semana');
 t.render(load);
+try { if (localStorage.getItem('showOutlook') === '1') setOl(true, false); } catch (e) {}
 </script>
 </body></html>
