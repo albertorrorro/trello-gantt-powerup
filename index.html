@@ -26,10 +26,10 @@ TrelloPowerUp.initialize({
   // Frente de la tarjeta: un distintivo por adjunto y por enlace de la descripción
   'card-badges': function (t) {
     return CardLinks.get(t).then(function (d) {
-      var all = d.attachments.map(function (a) { return { text: '📎 ' + short(a.name, 28) }; })
-        .concat(d.links.map(function (l) { return { text: '🔗 ' + short(l.name, 28) }; }));
+      var all = d.attachments.map(function (a) { return { text: '📎 ' + short(a.name, 28), color: 'sky' }; })
+        .concat(d.links.map(function (l) { return { text: '🔗 ' + short(l.name, 28), color: 'blue' }; }));
       var MAX = 8;
-      if (all.length > MAX) all = all.slice(0, MAX).concat([{ text: '+' + (all.length - MAX) + ' más' }]);
+      if (all.length > MAX) all = all.slice(0, MAX).concat([{ text: '+' + (all.length - MAX) + ' más', color: 'light-gray' }]);
       return all;
     });
   },
