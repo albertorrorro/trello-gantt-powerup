@@ -1,9 +1,12 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8">
 <script src="https://p.trellocdn.com/power-up.min.js"></script>
+<script src="links.js"></script>
 </head><body>
 <script>
-var BASE = location.href.replace(/[^/]*$/, '');
+var BASE = location.href.replace(/[^/]*$/, '').split('?')[0];
+var LINK_ICON = BASE + 'links.svg';
+function short(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 TrelloPowerUp.initialize({
   'board-buttons': function (t) {
     return [{
@@ -19,6 +22,26 @@ TrelloPowerUp.initialize({
         return t.modal({ url: './calendar.html?v=' + Date.now(), fullscreen: true, title: 'Calendario' });
       }
     }];
+  },
+  // Frente de la tarjeta: un distintivo por adjunto y por enlace de la descripción
+  'card-badges': function (t) {
+    return CardLinks.get(t).then(function (d) {
+      var all = d.attachments.map(function (a) { return { text: '📎 ' + short(a.name, 28) }; })
+        .concat(d.links.map(function (l) { return { text: '🔗 ' + short(l.name, 28) }; }));
+      var MAX = 8;
+      if (all.length > MAX) all = all.slice(0, MAX).concat([{ text: '+' + (all.length - MAX) + ' más' }]);
+      return all;
+    });
+  },
+  // Dentro de la tarjeta: lista clicable que crece según el contenido
+  'card-back-section': function (t) {
+    return CardLinks.get(t).then(function (d) {
+      if (!d.attachments.length && !d.links.length) return null;
+      return {
+        title: 'Adjuntos y enlaces', icon: LINK_ICON,
+        content: { type: 'iframe', url: t.signUrl('./links.html'), height: 60 }
+      };
+    });
   }
 });
 </script>
