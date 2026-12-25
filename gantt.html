@@ -28,6 +28,16 @@
   .gantt .popup-wrapper{background:#2c333a;color:#dee4ea}
   .gantt .popup-wrapper .pointer{border-top-color:#2c333a}
   .gantt .bar-wrapper.ol .bar{fill:#22272b;stroke:#579dff;stroke-width:1.5}
+  #wrap{display:flex;align-items:flex-start}
+  #side{flex:none;width:210px;position:relative;border-right:1px solid #38414a;background:#1d2125}
+  #side .sh{position:absolute;left:0;right:0;top:0;display:flex;align-items:flex-end;padding:0 10px 8px;box-sizing:border-box;
+            color:#9fadbc;font-size:12px;font-weight:600;border-bottom:1px solid #2c333a}
+  #side .sr{position:absolute;left:0;right:0;padding:0 10px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;
+            border-bottom:1px solid #2c333a;overflow:hidden}
+  #side .sr:nth-child(odd){background:#22272b}
+  #side .sr b{font-size:13px;color:#dee4ea;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #side .sr span{font-size:11.5px;color:#9fadbc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .gantt-container{flex:1;min-width:0}
   .pop{padding:8px 10px;font-size:12px;min-width:180px}
 </style>
 </head><body>
@@ -40,10 +50,10 @@
   <span id="info"></span>
 </div>
 <div id="msg" hidden></div>
-<svg id="gantt"></svg>
+<div id="wrap"><div id="side"></div><svg id="gantt"></svg></div>
 <script>
 var t = TrelloPowerUp.iframe();
-var DAY = 864e5, tasks = [], cardTasks = [], olTasks = [], skipped = 0, byId = {};
+var boardName = '', DAY = 864e5, tasks = [], cardTasks = [], olTasks = [], skipped = 0, byId = {};
 var $ = function (id) { return document.getElementById(id); };
 function iso(d) { return new Date(d).toISOString().slice(0, 10); }
 function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -76,9 +86,11 @@ function labelClass(c) {
 function load() {
   return Promise.all([
     t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'pos', 'labels'),
-    t.lists('id', 'name')
+    t.lists('id', 'name'),
+    t.board('name')
   ]).then(function (r) {
     var cards = r[0], lists = r[1], order = {}, names = {};
+    boardName = (r[2] && r[2].name) || '';
     lists.forEach(function (l, i) { order[l.id] = i; names[l.id] = l.name; });
     var hide = $('done').checked;
     skipped = 0;
@@ -95,7 +107,7 @@ function load() {
         id: c.id, name: (c.dueComplete ? '✓ ' : '') + c.name, start: iso(start), end: iso(end),
         progress: c.dueComplete ? 100 : 0,
         custom_class: labelClass(c) || ('l' + ((order[c.idList] || 0) % 8)),
-        list: names[c.idList] || ''
+        list: names[c.idList] || '', board: boardName
       };
       return task;
     });
@@ -104,7 +116,16 @@ function load() {
 }
 
 function combine() {
-  tasks = cardTasks.concat(olTasks);
+  // Solo las citas de Outlook dentro del rango de fechas de las tarjetas (±14 días):
+  // si no, el Gantt se abre en fechas antiguas y las barras de las tarjetas quedan fuera de la vista
+  var ol = olTasks;
+  if (cardTasks.length) {
+    var lo = cardTasks.reduce(function (m, k) { return k.start < m ? k.start : m; }, '9999');
+    var hi = cardTasks.reduce(function (m, k) { return k.end > m ? k.end : m; }, '0000');
+    lo = iso(new Date(new Date(lo).getTime() - 14 * DAY)); hi = iso(new Date(new Date(hi).getTime() + 14 * DAY));
+    ol = olTasks.filter(function (k) { return k.end >= lo && k.start <= hi; });
+  }
+  tasks = cardTasks.concat(ol);
   byId = {};
   tasks.forEach(function (k) { byId[k.id] = k; });
   render();
@@ -122,7 +143,7 @@ function setOl(on, interactive) {
       var end = e.allDay ? new Date(e.end.getTime() - DAY) : e.end;
       if (end < e.start) end = e.start;
       return { id: 'ol-' + i, name: e.title, start: iso(e.start), end: iso(end), progress: 0, custom_class: 'ol',
-               list: 'Outlook' + (e.location ? ' · ' + e.location : ''), webLink: e.webLink };
+               list: 'Outlook' + (e.location ? ' · ' + e.location : ''), board: 'Outlook', webLink: e.webLink };
     });
     chk.checked = true;
     try { localStorage.setItem('showOutlook', '1'); } catch (e) {}
@@ -149,10 +170,31 @@ function decorate() {
   });
 }
 
-function render() {
-  var svg = $('gantt');
+function resetSvg() {
+  var svg = $('gantt'), w = $('wrap');
+  w.appendChild(svg);                                   // frappe envuelve el svg; se deshace antes de redibujar
+  w.querySelectorAll('.gantt-container').forEach(function (c) { c.remove(); });
   svg.innerHTML = '';
-  $('info').textContent = cardTasks.length + ' tarjetas' + (olTasks.length ? ' · ' + olTasks.length + ' citas de Outlook' : '') + (skipped ? ' · ' + skipped + ' sin fechas (no se muestran)' : '');
+  $('side').innerHTML = '';
+  return svg;
+}
+// Columna izquierda: tablero + lista, alineada con las filas del Gantt
+function drawSide() {
+  var side = $('side'), svg = $('gantt'), rows = svg.querySelectorAll('.grid-row');
+  if (!rows.length) return;
+  side.style.height = svg.getAttribute('height') + 'px';
+  var top = +rows[0].getAttribute('y');
+  var h = '<div class="sh" style="height:' + top + 'px">Tablero · Lista</div>';
+  tasks.forEach(function (k, i) {
+    var r = rows[i]; if (!r) return;
+    h += '<div class="sr" style="top:' + r.getAttribute('y') + 'px;height:' + r.getAttribute('height') + 'px">' +
+         '<b>' + esc(k.board || '') + '</b><span>' + esc(k.list || '') + '</span></div>';
+  });
+  side.innerHTML = h;
+}
+function render() {
+  var svg = resetSvg();
+  $('info').textContent = cardTasks.length + ' tarjetas' + (tasks.length > cardTasks.length ? ' · ' + (tasks.length - cardTasks.length) + ' citas de Outlook' : '') + (skipped ? ' · ' + skipped + ' sin fechas (no se muestran)' : '');
   if (!tasks.length) {
     $('msg').hidden = false;
     $('msg').textContent = 'No hay tarjetas con fecha de inicio o vencimiento.';
@@ -162,12 +204,12 @@ function render() {
   try { drawGantt(); } catch (err) {
     console.error('Gantt error', err);
     if (olTasks.length) {            // si una cita de Outlook rompe el dibujo, se pinta sin ellas
-      olTasks = []; tasks = cardTasks.slice(); svg.innerHTML = '';
+      olTasks = []; tasks = cardTasks.slice(); svg = resetSvg();
       try { drawGantt(); } catch (e2) { console.error(e2); }
       $('info').textContent += ' · no se pudieron dibujar las citas de Outlook';
     }
   }
-  setTimeout(decorate, 0);
+  setTimeout(function () { decorate(); drawSide(); }, 0);
 }
 function drawGantt() {
   new Gantt('#gantt', tasks, {
@@ -180,7 +222,7 @@ function drawGantt() {
     },
     on_click: function (task) { if (task.webLink) window.open(task.webLink, '_blank'); else t.showCard(task.id); },
     on_date_change: function () { setTimeout(render, 0); },
-    on_view_change: function () { setTimeout(decorate, 0); }
+    on_view_change: function () { setTimeout(function () { decorate(); drawSide(); }, 0); }
   });
 }
 
