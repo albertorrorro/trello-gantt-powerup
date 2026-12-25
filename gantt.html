@@ -116,10 +116,12 @@ function setOl(on, interactive) {
   if (!on) { olTasks = []; chk.checked = false; try { localStorage.setItem('showOutlook', '0'); } catch (e) {} combine(); return; }
   var n = new Date();
   Outlook.events(new Date(n.getTime() - 400 * DAY), new Date(n.getTime() + 400 * DAY), interactive).then(function (evs) {
-    olTasks = evs.map(function (e) {
+    olTasks = evs.filter(function (e) {
+      return e.start instanceof Date && !isNaN(e.start) && e.end instanceof Date && !isNaN(e.end);
+    }).map(function (e, i) {
       var end = e.allDay ? new Date(e.end.getTime() - DAY) : e.end;
       if (end < e.start) end = e.start;
-      return { id: e.id, name: e.title, start: iso(e.start), end: iso(end), progress: 0, custom_class: 'ol',
+      return { id: 'ol-' + i, name: e.title, start: iso(e.start), end: iso(end), progress: 0, custom_class: 'ol',
                list: 'Outlook' + (e.location ? ' · ' + e.location : ''), webLink: e.webLink };
     });
     chk.checked = true;
@@ -157,6 +159,17 @@ function render() {
     return;
   }
   $('msg').hidden = true;
+  try { drawGantt(); } catch (err) {
+    console.error('Gantt error', err);
+    if (olTasks.length) {            // si una cita de Outlook rompe el dibujo, se pinta sin ellas
+      olTasks = []; tasks = cardTasks.slice(); svg.innerHTML = '';
+      try { drawGantt(); } catch (e2) { console.error(e2); }
+      $('info').textContent += ' · no se pudieron dibujar las citas de Outlook';
+    }
+  }
+  setTimeout(decorate, 0);
+}
+function drawGantt() {
   new Gantt('#gantt', tasks, {
     view_mode: $('mode').value,
     language: 'es',
@@ -169,7 +182,6 @@ function render() {
     on_date_change: function () { setTimeout(render, 0); },
     on_view_change: function () { setTimeout(decorate, 0); }
   });
-  setTimeout(decorate, 0);
 }
 
 $('mode').onchange = render;
