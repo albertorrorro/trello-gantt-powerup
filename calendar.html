@@ -15,7 +15,24 @@
   #nav{display:none;gap:4px}
   #title{margin-left:8px}
   #info{color:#9fadbc;margin-left:auto}
-  #cal{flex:1;min-height:0;background:#1d2125;border-radius:6px}
+  #main{flex:1;min-height:0;display:flex;gap:8px}
+  #cal{flex:1;min-width:0;min-height:0;background:#1d2125;border-radius:6px}
+  #panel{width:280px;flex:none;overflow:auto;background:#161a1d;border:1px solid #2c333a;border-radius:6px;padding:8px;box-sizing:border-box}
+  #panel.hide{display:none}
+  #panel .ph{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;position:sticky;top:-8px;background:#161a1d;padding:4px 0 6px;z-index:2}
+  #panel input[type=search]{background:#22272b;color:#dee4ea;border:1px solid #454f59;border-radius:4px;padding:5px 8px;font:inherit;font-size:13px}
+  #panel .opt{font-size:12px;color:#9fadbc;font-weight:600}
+  #auth{background:#0c66e4;color:#fff;border:0;border-radius:4px;padding:6px 8px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+  #panel details{margin:4px 0}
+  #panel summary{cursor:pointer;font-size:13px;font-weight:700;color:#dee4ea;padding:4px 2px;list-style:none}
+  #panel summary::-webkit-details-marker{display:none}
+  #panel summary .n{color:#8c9bab;font-weight:600;margin-left:4px}
+  .pc{margin:4px 0;padding:6px 8px 6px 10px;border-radius:5px;background:#22272b;border-left:4px solid #454f59;cursor:grab;font-size:12.5px;
+      font-weight:700;color:#dee4ea;line-height:1.25}
+  .pc:hover{background:#2c333a}
+  .pc small{display:block;font-weight:500;color:#9fadbc;font-size:11px;margin-top:2px}
+  .pc.nodate small{color:#f5cd47}
+  #save{font-size:12px;color:#9fadbc;margin-left:8px}
   .fc{--fc-border-color:#2c333a;--fc-today-bg-color:rgba(12,102,228,.18);--fc-page-bg-color:#1d2125;--fc-neutral-bg-color:#22272b;--fc-list-event-hover-bg-color:#2c333a}
   .fc,.fc a{color:#dee4ea !important;font-weight:600}
   .fc .fc-day-other a{color:#738496 !important}
@@ -39,12 +56,25 @@
   <span id="nav"><button id="prev">◀</button><button id="next">▶</button></span>
   <button id="today">Hoy</button>
   <button id="ol" title="Mostrar las citas de tu calendario de Outlook">Outlook</button>
-  <span id="title"></span>
+  <button id="tgl" title="Mostrar u ocultar las listas">☰ Listas</button>
+  <span id="title"></span><span id="save"></span>
   <span id="info"></span>
 </div>
-<div id="cal"></div>
+<div id="main">
+  <div id="cal"></div>
+  <aside id="panel">
+    <div class="ph">
+      <button id="auth" hidden>🔓 Permitir cambiar fechas en Trello</button>
+      <input type="search" id="q" placeholder="Buscar tarjeta…">
+      <label class="opt"><input type="checkbox" id="nod"> Solo tarjetas sin fecha</label>
+      <span class="opt">Arrastra una tarjeta al calendario para ponerle fecha.</span>
+    </div>
+    <div id="lists"></div>
+  </aside>
+</div>
 <script>
-var t = TrelloPowerUp.iframe();
+var TRELLO_KEY = '8f818f9b9f979bd432253c94fbfe98a7';
+var t = TrelloPowerUp.iframe({ appKey: TRELLO_KEY, appName: 'Gantt' });
 var DAY = 864e5;
 var LABEL_HEX = {
   green:'#164b35',green_light:'#1c3b2d',green_dark:'#216e4e',yellow:'#533f04',yellow_light:'#3d3008',yellow_dark:'#7f5f01',
@@ -58,10 +88,19 @@ function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#
 function ymd(d) { d = new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function addDays(d, n) { return new Date(new Date(d).getTime() + n * DAY); }
 
-var current = 'semana', cardSource = null;
+var current = 'semana', cardSource = null, cardById = {}, listData = [], listNames = {}, listOrder = {};
 var cal = new FullCalendar.Calendar(document.getElementById('cal'), {
   locale: 'es', firstDay: 1, height: '100%', headerToolbar: false,
   nowIndicator: true, dayMaxEvents: false, eventDisplay: 'block',
+  editable: true, droppable: true, eventResizableFromStart: true,
+  eventDrop: function (info) { onMove(info); },
+  eventResize: function (info) { onMove(info); },
+  eventReceive: function (info) {
+    var id = info.event.id.replace(/^drop-/, ''), s = info.event.start;
+    var e = info.event.end || addDays(s, +info.draggedEl.dataset.days || 1);
+    info.event.remove();
+    saveDates(id, s, e).catch(function () {});
+  },
   views: {
     dia:    { type: 'timeGridDay' },
     semana: { type: 'dayGrid',    duration: { weeks: 105 } },          // semanas en scroll continuo
@@ -134,11 +173,14 @@ document.getElementById('cal').addEventListener('wheel', function (e) {
 
 function load() {
   return Promise.all([
-    t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'labels'),
+    t.cards('id', 'name', 'start', 'due', 'dueComplete', 'idList', 'labels', 'pos'),
     t.lists('id', 'name')
   ]).then(function (r) {
     var order = {}, names = {}, skipped = 0;
     r[1].forEach(function (l, i) { order[l.id] = i; names[l.id] = l.name; });
+    listData = r[1]; listNames = names; listOrder = order; cardById = {};
+    r[0].forEach(function (c) { cardById[c.id] = c; });
+    renderPanel(r[0]);
     var events = [];
     r[0].forEach(function (c) {
       if (!c.due && !c.start) { skipped++; return; }
@@ -150,7 +192,7 @@ function load() {
         id: c.id, title: (c.dueComplete ? '✓ ' : '') + c.name, allDay: true,
         start: ymd(s), end: ymd(addDays(e, 1)),
         backgroundColor: col, borderColor: col, textColor: '#dee4ea',
-        extendedProps: { list: names[c.idList] || '' }
+        editable: true, extendedProps: { list: names[c.idList] || '' }
       });
     });
     if (cardSource) cardSource.remove();
@@ -158,6 +200,90 @@ function load() {
     document.getElementById('info').textContent = events.length + ' tarjetas' + (skipped ? ' · ' + skipped + ' sin fechas' : '');
   });
 }
+// ---- Panel de listas (arrastrar al calendario) ----
+function cardColor(c) {
+  var lab = (c.labels || []).find(function (x) { return x.color && LABEL_HEX[x.color]; });
+  return lab ? LABEL_HEX[lab.color] : LIST_HEX[(listOrder[c.idList] || 0) % 8];
+}
+function fmt(d) { return new Date(d).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); }
+function renderPanel(cards) {
+  var q = document.getElementById('q').value.trim().toLowerCase(), onlyNo = document.getElementById('nod').checked;
+  var by = {};
+  cards.slice().sort(function (a, b) { return (a.pos || 0) - (b.pos || 0); }).forEach(function (c) {
+    if (q && c.name.toLowerCase().indexOf(q) < 0) return;
+    if (onlyNo && (c.start || c.due)) return;
+    (by[c.idList] = by[c.idList] || []).push(c);
+  });
+  var h = '';
+  listData.forEach(function (l) {
+    var cs = by[l.id] || []; if (!cs.length && (q || onlyNo)) return;
+    h += '<details open><summary>' + esc(l.name) + '<span class="n">' + cs.length + '</span></summary>';
+    cs.forEach(function (c) {
+      var s = c.start ? new Date(c.start) : null, e = c.due ? new Date(c.due) : null;
+      var days = s && e ? Math.max(1, Math.round((new Date(ymd(e)) - new Date(ymd(s))) / DAY) + 1) : 1;
+      var when = s && e ? fmt(s) + ' → ' + fmt(e) : e ? 'vence ' + fmt(e) : s ? 'empieza ' + fmt(s) : 'sin fecha';
+      h += '<div class="pc' + (s || e ? '' : ' nodate') + '" data-id="' + esc(c.id) + '" data-title="' + esc(c.name) + '" data-days="' + days +
+           '" style="border-left-color:' + cardColor(c) + '">' + esc(c.name) + '<small>' + when + '</small></div>';
+    });
+    h += '</details>';
+  });
+  document.getElementById('lists').innerHTML = h || '<div class="opt">Sin tarjetas.</div>';
+}
+new FullCalendar.Draggable(document.getElementById('lists'), {
+  itemSelector: '.pc',
+  eventData: function (el) {
+    return { id: 'drop-' + el.dataset.id, title: el.dataset.title, allDay: true, duration: { days: +el.dataset.days || 1 }, create: true };
+  }
+});
+document.getElementById('q').oninput = function () { renderPanel(Object.values(cardById)); };
+document.getElementById('nod').onchange = function () { renderPanel(Object.values(cardById)); };
+document.getElementById('tgl').onclick = function () {
+  document.getElementById('panel').classList.toggle('hide'); setTimeout(function () { cal.updateSize(); }, 50);
+};
+
+// ---- Guardar fechas en Trello (API REST con permiso del usuario) ----
+function api() { return t.getRestApi(); }
+function refreshAuthBtn() {
+  api().isAuthorized().then(function (ok) { document.getElementById('auth').hidden = !!ok; }).catch(function () {});
+}
+function ensureAuth() {
+  return api().isAuthorized().then(function (ok) {
+    if (ok) return;
+    return api().authorize({ scope: 'read,write', expiration: 'never' });
+  });
+}
+document.getElementById('auth').onclick = function () { ensureAuth().then(refreshAuthBtn).catch(function () {}); };
+function status(m) { document.getElementById('save').textContent = m; }
+// s = primer día, eEx = día siguiente al último (como da FullCalendar)
+function saveDates(id, s, eEx) {
+  var last = addDays(eEx, -1), orig = cardById[id] || {}, od = orig.due ? new Date(orig.due) : null;
+  var start = new Date(s.getFullYear(), s.getMonth(), s.getDate(), 0, 0);
+  var due = new Date(last.getFullYear(), last.getMonth(), last.getDate(), od ? od.getHours() : 18, od ? od.getMinutes() : 0);
+  status('Guardando…');
+  return ensureAuth().then(function () { return api().getToken(); }).then(function (tok) {
+    if (!tok) throw new Error('sin permiso');
+    return fetch('https://api.trello.com/1/cards/' + encodeURIComponent(id) +
+      '?start=' + encodeURIComponent(start.toISOString()) + '&due=' + encodeURIComponent(due.toISOString()), {
+      method: 'PUT',
+      headers: { Authorization: 'OAuth oauth_consumer_key="' + TRELLO_KEY + '", oauth_token="' + tok + '"' }
+    });
+  }).then(function (r) {
+    if (!r.ok) throw new Error('Trello respondió ' + r.status);
+    status('Guardado ✓'); setTimeout(function () { status(''); }, 2500);
+    refreshAuthBtn();
+    return load();
+  }).catch(function (err) {
+    status('No se guardó: ' + (err && err.message || err) + '. Pulsa «🔓 Permitir cambiar fechas».');
+    refreshAuthBtn(); load();
+    throw err;
+  });
+}
+function onMove(info) {
+  if (info.event.extendedProps.webLink) { info.revert(); return; }   // citas de Outlook: solo lectura
+  var s = info.event.start, e = info.event.end || addDays(s, 1);
+  saveDates(info.event.id, s, e).catch(function () { info.revert(); });
+}
+
 // ---- Capa Outlook ----
 var olOn = false, olSource = null;
 function olRange() { var n = new Date(); return [addDays(n, -400), addDays(n, 400)]; }
@@ -176,7 +302,7 @@ function setOl(on, interactive) {
     olSource = cal.addEventSource(evs.map(function (e) {
       return {
         id: e.id, title: e.title, start: e.allDay ? ymd(e.start) : e.start, end: e.allDay ? ymd(e.end) : e.end,
-        allDay: e.allDay, backgroundColor: '#22272b', borderColor: '#22272b', textColor: '#dee4ea', classNames: ['ol-ev'],
+        allDay: e.allDay, editable: false, backgroundColor: '#22272b', borderColor: '#22272b', textColor: '#dee4ea', classNames: ['ol-ev'],
         extendedProps: { list: 'Outlook' + (e.location ? ' · ' + e.location : ''), webLink: e.webLink }
       };
     }));
@@ -192,6 +318,7 @@ document.getElementById('ol').onclick = function () { setOl(!olOn, true); };
 
 setView('semana');
 t.render(load);
+refreshAuthBtn();
 try { if (localStorage.getItem('showOutlook') === '1') setOl(true, false); } catch (e) {}
 </script>
 </body></html>
