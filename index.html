@@ -23,6 +23,16 @@ TrelloPowerUp.initialize({
       }
     }];
   },
+  // Botón dentro de la tarjeta: añadir otras tarjetas a un checklist y archivarlas
+  'card-buttons': function (t) {
+    return [{
+      icon: BASE + 'checklist.svg',
+      text: 'Añadir tarjetas a checklist',
+      callback: function (t) {
+        return t.modal({ url: './checklist.html?v=' + Date.now(), height: 620, title: 'Añadir tarjetas a checklist' });
+      }
+    }];
+  },
   // Frente de la tarjeta: un distintivo por adjunto y por enlace de la descripción
   'card-badges': function (t) {
     return CardLinks.get(t).then(function (d) {
