@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<script src="https://p.trellocdn.com/power-up.min.js"></script>
+<style>
+  html,body{height:100%}
+  body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:12px;box-sizing:border-box;color:#dee4ea;background:#1d2125;
+       color-scheme:dark;display:flex;flex-direction:column;gap:8px;font-size:13px}
+  input[type=search],input[type=text],select{background:#22272b;color:#dee4ea;border:1px solid #454f59;border-radius:4px;padding:6px 8px;font:inherit}
+  #top{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  #q{flex:1;min-width:180px}
+  #lists{flex:1;overflow:auto;border:1px solid #2c333a;border-radius:6px;padding:6px;background:#161a1d}
+  details{margin:4px 0} summary{cursor:pointer;font-weight:700;padding:4px 2px}
+  summary .n{color:#8c9bab;font-weight:600;margin-left:4px}
+  label.c{display:flex;gap:8px;align-items:flex-start;padding:5px 8px;margin:3px 0;border-radius:5px;background:#22272b;cursor:pointer;font-weight:600}
+  label.c:hover{background:#2c333a}
+  label.c input{margin-top:2px}
+  #bottom{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  #go{background:#0c66e4;color:#fff;border:0;border-radius:4px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer}
+  #go:disabled{opacity:.5;cursor:default}
+  #msg{color:#9fadbc}
+  .err{color:#f87168 !important}
+</style>
+</head><body>
+<div id="top">
+  <input type="search" id="q" placeholder="Buscar tarjeta…">
+  <span id="cnt" style="color:#9fadbc">0 seleccionadas</span>
+</div>
+<div id="lists">Cargando…</div>
+<div id="bottom">
+  <span>Checklist:</span>
+  <select id="cl"></select>
+  <input type="text" id="newname" placeholder="Nombre del checklist nuevo" value="Tareas">
+  <button id="go" disabled>Añadir y archivar</button>
+  <span id="msg"></span>
+</div>
+<script>
+var TRELLO_KEY = '8f818f9b9f979bd432253c94fbfe98a7';
+var t = TrelloPowerUp.iframe({ appKey: TRELLO_KEY, appName: 'Gantt' });
+var me = null, cards = [], lists = [], sel = {};
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function $(id) { return document.getElementById(id); }
+function msg(m, err) { $('msg').textContent = m; $('msg').className = err ? 'err' : ''; }
+
+Promise.all([t.card('id', 'name', 'checklists'), t.cards('id', 'name', 'idList', 'url', 'pos'), t.lists('id', 'name')]).then(function (r) {
+  me = r[0]; lists = r[2];
+  cards = r[1].filter(function (c) { return c.id !== me.id; }).sort(function (a, b) { return (a.pos || 0) - (b.pos || 0); });
+  var h = '';
+  (me.checklists || []).forEach(function (c) { h += '<option value="' + esc(c.id) + '">' + esc(c.name) + '</option>'; });
+  h += '<option value="__new">➕ Crear checklist nuevo…</option>';
+  $('cl').innerHTML = h;
+  syncNew(); render();
+}).catch(function (e) { msg('Error cargando: ' + (e.message || e), true); });
+
+function syncNew() { $('newname').style.display = $('cl').value === '__new' ? '' : 'none'; }
+$('cl').onchange = syncNew;
+$('q').oninput = render;
+
+function render() {
+  var q = $('q').value.trim().toLowerCase(), by = {};
+  cards.forEach(function (c) {
+    if (q && c.name.toLowerCase().indexOf(q) < 0 && !sel[c.id]) return;
+    (by[c.idList] = by[c.idList] || []).push(c);
+  });
+  var h = '';
+  lists.forEach(function (l) {
+    var cs = by[l.id] || []; if (!cs.length) return;
+    h += '<details open><summary>' + esc(l.name) + '<span class="n">' + cs.length + '</span></summary>';
+    cs.forEach(function (c) {
+      h += '<label class="c"><input type="checkbox" data-id="' + esc(c.id) + '"' + (sel[c.id] ? ' checked' : '') + '>' + esc(c.name) + '</label>';
+    });
+    h += '</details>';
+  });
+  $('lists').innerHTML = h || '<div style="color:#9fadbc">Sin tarjetas.</div>';
+  $('lists').querySelectorAll('input[type=checkbox]').forEach(function (b) {
+    b.onchange = function () { if (b.checked) sel[b.dataset.id] = true; else delete sel[b.dataset.id]; count(); };
+  });
+  count();
+}
+function count() {
+  var n = Object.keys(sel).length;
+  $('cnt').textContent = n + ' seleccionada' + (n === 1 ? '' : 's');
+  $('go').disabled = !n;
+}
+
+function api() { return t.getRestApi(); }
+function ensureAuth() {
+  return api().isAuthorized().then(function (ok) { if (!ok) return api().authorize({ scope: 'read,write', expiration: 'never' }); })
+    .then(function () { return api().getToken(); })
+    .then(function (tok) { if (!tok) throw new Error('sin permiso'); return tok; });
+}
+function call(tok, method, path, params) {
+  var qs = Object.keys(params || {}).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+  return fetch('https://api.trello.com/1/' + path + (qs ? '?' + qs : ''), {
+    method: method,
+    headers: { Authorization: 'OAuth oauth_consumer_key="' + TRELLO_KEY + '", oauth_token="' + tok + '"' }
+  }).then(function (r) {
+    if (!r.ok) throw new Error('Trello respondió ' + r.status);
+    return r.json();
+  });
+}
+
+$('go').onclick = function () {
+  var ids = Object.keys(sel), byId = {};
+  cards.forEach(function (c) { byId[c.id] = c; });
+  var isNew = $('cl').value === '__new', name = $('newname').value.trim() || 'Tareas';
+  $('go').disabled = true; msg('Guardando…');
+  var tok, clId, done = 0, failed = [];
+  ensureAuth().then(function (k) {
+    tok = k;
+    if (!isNew) return $('cl').value;
+    var ex = (me.checklists || []).find(function (c) { return c.name.trim().toLowerCase() === name.toLowerCase(); });
+    if (ex) return ex.id;
+    return call(tok, 'POST', 'checklists', { idCard: me.id, name: name }).then(function (c) { return c.id; });
+  }).then(function (id) {
+    clId = id;
+    // en serie para mantener el orden; solo se archiva si el elemento se añadió bien
+    return ids.reduce(function (p, cid) {
+      return p.then(function () {
+        var c = byId[cid];
+        return call(tok, 'POST', 'checklists/' + clId + '/checkItems', { name: c.url, pos: 'bottom' })
+          .then(function () { return call(tok, 'PUT', 'cards/' + cid, { closed: 'true' }); })
+          .then(function () { done++; delete sel[cid]; cards = cards.filter(function (x) { return x.id !== cid; }); msg('Guardando… ' + done + '/' + ids.length); })
+          .catch(function (e) { failed.push(c.name + ' (' + (e.message || e) + ')'); });
+      });
+    }, Promise.resolve());
+  }).then(function () {
+    render();
+    if (failed.length) { msg(done + ' añadidas y archivadas. Fallaron: ' + failed.join(', '), true); $('go').disabled = false; return; }
+    msg('Hecho ✓ ' + done + ' añadidas y archivadas');
+    setTimeout(function () { t.closeModal(); }, 900);
+  }).catch(function (e) {
+    msg('No se guardó: ' + (e.message || e), true); $('go').disabled = false;
+  });
+};
+</script>
+</body></html>
